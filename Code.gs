@@ -1,0 +1,92 @@
+/**
+ * Facturas y pagos a cuenta: servidor para la web.
+ *
+ * Va dentro de la hoja de Google Sheets (Extensiones > Apps Script).
+ * La web le pide los datos y le manda los pagos nuevos.
+ * Solo responde si recibe la clave guardada en Propiedades del script (CLAVE).
+ */
+
+const ZONA = 'Europe/Madrid';
+
+function claveOk_(k) {
+  const clave = PropertiesService.getScriptProperties().getProperty('CLAVE');
+  return !!clave && String(k || '') === clave;
+}
+
+function salida_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function fecha_(d) {
+  return d instanceof Date ? Utilities.formatDate(d, ZONA, 'dd/MM/yyyy') : String(d || '');
+}
+
+function datos_() {
+  const ss = SpreadsheetApp.getActive();
+  const hf = ss.getSheetByName('Facturas');
+  const hp = ss.getSheetByName('Pagos');
+  const r = hf.getRange('B1:B3').getValues().map(x => Number(x[0]) || 0);
+
+  const facturas = hf.getRange('A6:H60').getValues()
+    .filter(x => x[0] !== '')
+    .map(x => ({
+      cod: String(x[0]),
+      pedido: String(x[1]),
+      fecha: fecha_(x[2]),
+      importe: Number(x[3]) || 0,
+      estado: String(x[4]),
+      pagado: Number(x[5]) || 0,
+      pendiente: Number(x[6]) || 0,
+      antes: x[7] === true
+    }));
+
+  const pagos = hp.getRange('A6:F300').getValues()
+    .filter(x => x[0] !== '' || x[1] !== '')
+    .map(x => ({
+      fecha: fecha_(x[0]),
+      importe: Number(x[1]) || 0,
+      facturas: [x[2], x[3], x[4]].filter(v => v !== '').map(String),
+      nota: String(x[5] || '')
+    }));
+
+  return { total: r[0], pagado: r[1], saldo: r[2], facturas: facturas, pagos: pagos };
+}
+
+function apuntarPago_(b) {
+  const importe = Number(b.importe);
+  if (!(importe > 0)) return { error: 'importe' };
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const hp = SpreadsheetApp.getActive().getSheetByName('Pagos');
+    const filas = hp.getRange('A6:B300').getValues();
+    const i = filas.findIndex(x => x[0] === '' && x[1] === '');
+    if (i < 0) return { error: 'lleno' };
+
+    const fs = (Array.isArray(b.facturas) ? b.facturas : []).slice(0, 3).map(String);
+    while (fs.length < 3) fs.push('');
+    const p = String(b.fecha || '').split('-').map(Number);
+    const fecha = p[0] ? new Date(p[0], p[1] - 1, p[2]) : new Date();
+    const nota = String(b.nota || '').slice(0, 120);
+
+    hp.getRange(6 + i, 1, 1, 6).setValues([[fecha, importe, fs[0], fs[1], fs[2], nota]]);
+    SpreadsheetApp.flush();
+    return datos_();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function doPost(e) {
+  let b;
+  try { b = JSON.parse(e.postData.contents); } catch (_) { return salida_({ error: 'peticion' }); }
+  if (!claveOk_(b.clave)) return salida_({ error: 'clave' });
+  if (b.accion === 'pagar') return salida_(apuntarPago_(b));
+  return salida_(datos_());
+}
+
+function doGet() {
+  return salida_({ ok: true, mensaje: 'Servidor de Facturas y pagos a cuenta funcionando.' });
+}

@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Facturas y pagos</title>
+<meta name="theme-color" content="#0a5cff">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#111,#eef0f3);--soft:light-dark(#5b6270,#a3abb8);--line:light-dark(#e6e8ec,#262b33);--box:light-dark(#f4f5f7,#171b22);--red:#e6261f;--blue:#0a5cff;--green:#00a05a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+main{max-width:760px;margin:0 auto;padding:max(20px,env(safe-area-inset-top)) 16px 48px}
+h2{margin:32px 0 12px;font-size:20px;font-weight:800;line-height:1.1}
+button,input,select{font:inherit;font-size:16px}
+button{min-height:44px;border-radius:999px;border:0;padding:0 20px;font-weight:600;cursor:pointer}
+button:disabled{opacity:.6}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.muted{color:var(--soft)}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<style>
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.top p{margin:0;font-weight:600}
+.icon{background:var(--box);color:var(--ink);padding:0 14px}
+.hero{margin:18px 0 6px;font-size:clamp(44px,12vw,68px);font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.05}
+.sub{margin:0 0 14px}
+.track{height:14px;border-radius:7px;background:light-dark(#fde3e2,#3a1816);overflow:hidden}
+.track i{display:block;height:100%;background:var(--green)}
+.keys{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:10px;font-size:14px}
+.keys b{font-variant-numeric:tabular-nums}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-inline-end:6px;vertical-align:middle}
+.go{display:block;width:100%;margin-top:20px;background:var(--blue);color:#fff}
+#msg{min-height:22px;margin:10px 0 0;font-size:14px}
+</style>
+<div class="top"><p>Facturas y pagos a cuenta</p><span><button class="icon" id="reload" aria-label="Actualizar">↻</button> <button class="icon" id="ajustes" aria-label="Ajustes">⚙</button></span></div>
+
+<section id="vista">
+<div class="hero" id="saldo">…</div>
+<p class="sub muted" id="sub">Cargando…</p>
+<div class="track" aria-hidden="true"><i id="bar" style="width:0"></i></div>
+<div class="keys"><span><span class="dot" style="background:var(--green)"></span>Pagado <b id="kpag">–</b></span><span><span class="dot" style="background:var(--red)"></span>Pendiente <b id="kpen">–</b></span><span><span class="dot" style="background:var(--ink)"></span>Total <b id="ktot">–</b></span></div>
+<button class="go" id="open">Apuntar un pago</button>
+<p id="msg" role="status"></p>
+</section>
+
+<style>
+.cfg{margin-top:20px;padding:20px;border-radius:20px;background:var(--box);display:grid;gap:14px}
+.cfg h1{margin:0;font-size:26px;line-height:1.1}
+.cfg p{margin:0}
+label{display:grid;gap:6px;font-weight:600;font-size:14px}
+input,select{min-height:44px;border:1px solid var(--line);border-radius:12px;padding:0 12px;background:var(--bg);color:var(--ink);width:100%}
+.save{background:var(--blue);color:#fff}
+.ghost{background:var(--box);color:var(--ink)}
+</style>
+<form class="cfg" id="cfg" hidden>
+<h1>Conectar con tu hoja</h1>
+<p class="muted">Pega la dirección de la aplicación web de Apps Script y la clave que pusiste en ella. Se guardan solo en este móvil o navegador.</p>
+<label>Dirección de la aplicación web<input type="url" id="cUrl" placeholder="https://script.google.com/macros/s/…/exec" required></label>
+<label>Clave<input type="password" id="cClave" autocomplete="current-password" required></label>
+<button type="submit" class="save">Guardar y cargar</button>
+<p id="cMsg" role="status" class="muted"></p>
+</form>
+
+<style>
+dialog{border:0;border-radius:20px;padding:0;width:min(520px,94vw);background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:#0008}
+#f{padding:22px;display:grid;gap:14px}
+#f input,#f select{background:var(--box)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.hint{margin:-4px 0 0;font-size:14px}
+.acts{display:flex;gap:10px;justify-content:flex-end}
+</style>
+<dialog id="dlg">
+<form id="f">
+<h2 style="margin:0">Apuntar un pago</h2>
+<div class="two">
+<label>Fecha<input type="date" id="fFecha" required></label>
+<label>Importe (€)<input type="number" id="fImp" step="0.01" min="0.01" inputmode="decimal" required></label>
+</div>
+<label>¿A qué factura va?<select id="fF1"></select></label>
+<label>Otra factura (opcional)<select id="fF2"></select></label>
+<label>Otra más (opcional)<select id="fF3"></select></label>
+<p class="hint muted">Se pagan primero las que elijas, de la más antigua a la más nueva. Lo que sobre va a la factura pendiente más antigua.</p>
+<label>Nota (opcional)<input type="text" id="fNota" maxlength="120"></label>
+<div class="acts"><button type="button" class="ghost" id="cancel">Cancelar</button><button type="submit" class="save" id="saveBtn">Guardar pago</button></div>
+</form>
+</dialog>
+
+<style>
+.list{border-top:1px solid var(--line)}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:14px 0;border-bottom:1px solid var(--line)}
+.row .n{font-weight:600}
+.row .a{text-align:end;font-weight:600;font-variant-numeric:tabular-nums}
+.row .m{font-size:14px;color:var(--soft)}
+.pill{justify-self:end;font-size:13px;font-weight:600;padding:2px 10px;border-radius:999px}
+.st-c{background:light-dark(#dff3e8,#0d2e1e);color:light-dark(#00703f,#6fdca3)}
+.st-p{background:light-dark(#fff1cc,#3a2c00);color:light-dark(#7a5600,#ffd466)}
+.st-n{background:light-dark(#fde3e2,#3a1816);color:light-dark(#b01b15,#ff9a95)}
+.mini{grid-column:1/-1;height:6px;border-radius:3px;background:var(--box);overflow:hidden}
+.mini i{display:block;height:100%;background:var(--green)}
+.empty{padding:16px 0;margin:0}
+</style>
+<section id="listas">
+<h2>Facturas</h2>
+<div class="list" id="facturas"><p class="empty muted">Cargando…</p></div>
+<h2>Pagos a cuenta</h2>
+<div class="list" id="pagos"><p class="empty muted">Cargando…</p></div>
+</section>
+</main>
+
+<script>
+{
+const $ = i => document.getElementById(i);
+const eur = v => (Number(v) || 0).toLocaleString("es-ES", { style: "currency", currency: "EUR" });
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const store = { get(k) { try { return localStorage.getItem(k) || ""; } catch { return ""; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+let datos = null, busy = false;
+
+const say = (t, bad) => { $("msg").textContent = t; $("msg").style.color = bad ? "var(--red)" : ""; };
+
+async function llamar(cuerpo) {
+  const url = store.get("url"), clave = store.get("clave");
+  if (!url || !clave) throw new Error("sin-config");
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ ...cuerpo, clave }) });
+  const j = await r.json();
+  if (j.error === "clave") throw new Error("clave");
+  if (j.error) throw new Error(j.error);
+  return j;
+}
+
+function pintar(d) {
+  datos = d;
+  try { localStorage.setItem("cache", JSON.stringify({ d, t: Date.now() })); } catch {}
+  $("saldo").textContent = eur(d.saldo);
+  $("sub").textContent = "por pagar de " + eur(d.total);
+  $("bar").style.width = (d.total > 0 ? Math.min(100, d.pagado / d.total * 100) : 0) + "%";
+  $("kpag").textContent = eur(Math.min(d.pagado, d.total)); $("kpen").textContent = eur(d.saldo); $("ktot").textContent = eur(d.total);
+  const orden = { "Cobrado parcial": 0, "No cobrado": 1, "Cobrado": 2 };
+  const fs = [...d.facturas].sort((a, b) => (orden[a.estado] ?? 1) - (orden[b.estado] ?? 1));
+  $("facturas").innerHTML = fs.length ? fs.map(x => {
+    const cls = x.estado === "Cobrado" ? "st-c" : x.estado === "Cobrado parcial" ? "st-p" : "st-n";
+    const pct = x.importe > 0 ? Math.min(100, x.pagado / x.importe * 100) : 0;
+    return `<div class="row"><span class="n">${esc(x.cod)}</span><span class="a">${esc(eur(x.importe))}</span>
+    <span class="m">${esc(x.fecha)}${x.estado === "Cobrado" ? "" : " · faltan " + esc(eur(x.pendiente))}</span><span class="pill ${cls}">${esc(x.estado)}</span>
+    <span class="mini"><i style="width:${pct}%"></i></span></div>`; }).join("") : '<p class="empty muted">No hay facturas.</p>';
+  const ps = [...d.pagos].reverse();
+  $("pagos").innerHTML = ps.length ? ps.map(x => `<div class="row"><span class="n">${esc(x.fecha) || "Sin fecha"}</span><span class="a">${x.importe ? esc(eur(x.importe)) : "Sin importe"}</span>
+    <span class="m" style="grid-column:1/-1">${x.facturas.length ? "A " + x.facturas.map(esc).join(", ") : "Sin factura elegida: va a la más antigua"}${x.nota ? " · " + esc(x.nota) : ""}</span></div>`).join("") : '<p class="empty muted">Aún no hay pagos apuntados.</p>';
+}
+
+function verConfig(on) { $("cfg").hidden = !on; $("vista").hidden = $("listas").hidden = on; }
+
+async function cargar() {
+  if (busy) return; busy = true; say("Actualizando…");
+  try { pintar(await llamar({ accion: "datos" })); say("Actualizado a las " + new Date().toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })); }
+  catch (e) {
+    if (e.message === "sin-config") verConfig(true);
+    else if (e.message === "clave") { verConfig(true); $("cMsg").textContent = "La clave no coincide con la de Apps Script."; }
+    else say(datos ? "Sin conexión. Se muestran los últimos datos." : "No se han podido cargar los datos. Prueba otra vez.", true);
+  }
+  busy = false;
+}
+
+$("cfg").addEventListener("submit", async e => {
+  e.preventDefault();
+  const url = $("cUrl").value.trim();
+  if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) { $("cMsg").textContent = "La dirección debe empezar por https://script.google.com/"; return; }
+  store.set("url", url); store.set("clave", $("cClave").value);
+  $("cMsg").textContent = "Comprobando…";
+  try { pintar(await llamar({ accion: "datos" })); $("cMsg").textContent = ""; verConfig(false); say("Conectado."); }
+  catch (err) { $("cMsg").textContent = err.message === "clave" ? "La clave no coincide con la de Apps Script." : "No se ha podido conectar. Revisa la dirección y que la implementación sea para «Cualquier usuario»."; }
+});
+
+$("ajustes").addEventListener("click", () => { $("cUrl").value = store.get("url"); $("cClave").value = ""; $("cMsg").textContent = ""; verConfig($("cfg").hidden); });
+$("reload").addEventListener("click", cargar);
+$("cancel").addEventListener("click", () => $("dlg").close());
+$("open").addEventListener("click", () => {
+  if (!datos) { say("Primero hay que cargar los datos.", true); return; }
+  const pend = datos.facturas.filter(x => !x.antes && x.estado !== "Cobrado");
+  const opts = '<option value="">Ninguna</option>' + pend.map(x => `<option value="${esc(x.cod)}">${esc(x.cod)} · faltan ${esc(eur(x.pendiente))}</option>`).join("");
+  for (const id of ["fF1", "fF2", "fF3"]) $(id).innerHTML = opts;
+  $("fF1").options[0].textContent = "La más antigua (automático)";
+  const d = new Date(); $("fFecha").value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  $("fImp").value = ""; $("fNota").value = "";
+  $("dlg").showModal();
+});
+$("f").addEventListener("submit", async e => {
+  e.preventDefault();
+  const importe = parseFloat($("fImp").value); if (!(importe > 0)) return;
+  const facturas = [...new Set([$("fF1").value, $("fF2").value, $("fF3").value].filter(Boolean))];
+  const btn = $("saveBtn"); btn.disabled = true; btn.textContent = "Guardando…";
+  try { pintar(await llamar({ accion: "pagar", fecha: $("fFecha").value, importe, facturas, nota: $("fNota").value.trim() })); $("dlg").close(); say("Pago de " + eur(importe) + " guardado."); }
+  catch (err) { say("No se ha podido guardar el pago. Comprueba la conexión y vuelve a intentarlo.", true); }
+  btn.disabled = false; btn.textContent = "Guardar pago";
+});
+
+try { const c = JSON.parse(localStorage.getItem("cache") || "null"); if (c?.d) pintar(c.d); } catch {}
+if (store.get("url")) cargar(); else verConfig(true);
+}
+</script>
+</body>
+</html>
