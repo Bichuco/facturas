@@ -79,11 +79,37 @@ function apuntarPago_(b) {
   }
 }
 
+function apuntarFactura_(b) {
+  const cod = String(b.cod || '').trim();
+  const importe = Number(b.importe);
+  if (!cod || !(importe > 0)) return { error: 'factura' };
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const hf = SpreadsheetApp.getActive().getSheetByName('Facturas');
+    const cods = hf.getRange('A6:A60').getValues();
+    if (cods.some(x => String(x[0]).trim().toLowerCase() === cod.toLowerCase())) return { error: 'repetida' };
+    const i = cods.findIndex(x => x[0] === '');
+    if (i < 0) return { error: 'lleno' };
+
+    const p = String(b.fecha || '').split('-').map(Number);
+    const fecha = p[0] ? new Date(p[0], p[1] - 1, p[2]) : new Date();
+    hf.getRange(6 + i, 1, 1, 4).setValues([[cod, String(b.pedido || '').trim(), fecha, importe]]);
+    hf.getRange(6 + i, 8).setValue(b.antes === true);
+    SpreadsheetApp.flush();
+    return datos_();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function doPost(e) {
   let b;
   try { b = JSON.parse(e.postData.contents); } catch (_) { return salida_({ error: 'peticion' }); }
   if (!claveOk_(b.clave)) return salida_({ error: 'clave' });
   if (b.accion === 'pagar') return salida_(apuntarPago_(b));
+  if (b.accion === 'factura') return salida_(apuntarFactura_(b));
   return salida_(datos_());
 }
 

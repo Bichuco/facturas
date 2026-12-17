@@ -38,6 +38,7 @@ button:disabled{opacity:.6}
 .keys b{font-variant-numeric:tabular-nums}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-inline-end:6px;vertical-align:middle}
 .go{display:block;width:100%;margin-top:20px;background:var(--blue);color:#fff}
+.go2{display:block;width:100%;margin-top:10px;background:var(--box);color:var(--ink)}
 #msg{min-height:22px;margin:10px 0 0;font-size:14px}
 </style>
 <div class="top"><p>Facturas y pagos a cuenta</p><span><button class="icon" id="reload" aria-label="Actualizar">↻</button> <button class="icon" id="ajustes" aria-label="Ajustes">⚙</button></span></div>
@@ -48,6 +49,7 @@ button:disabled{opacity:.6}
 <div class="track" aria-hidden="true"><i id="bar" style="width:0"></i></div>
 <div class="keys"><span><span class="dot" style="background:var(--green)"></span>Pagado <b id="kpag">–</b></span><span><span class="dot" style="background:var(--red)"></span>Pendiente <b id="kpen">–</b></span><span><span class="dot" style="background:var(--ink)"></span>Total <b id="ktot">–</b></span></div>
 <button class="go" id="open">Apuntar un pago</button>
+<button class="go2" id="openF">Añadir factura</button>
 <p id="msg" role="status"></p>
 </section>
 
@@ -72,8 +74,10 @@ input,select{min-height:44px;border:1px solid var(--line);border-radius:12px;pad
 <style>
 dialog{border:0;border-radius:20px;padding:0;width:min(520px,94vw);background:var(--bg);color:var(--ink)}
 dialog::backdrop{background:#0008}
-#f{padding:22px;display:grid;gap:14px}
-#f input,#f select{background:var(--box)}
+#f,#ff{padding:22px;display:grid;gap:14px}
+#f input,#f select,#ff input{background:var(--box)}
+.chk{display:flex;align-items:center;gap:10px;font-weight:600}
+.chk input{width:22px;min-height:22px}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
 .hint{margin:-4px 0 0;font-size:14px}
 .acts{display:flex;gap:10px;justify-content:flex-end}
@@ -91,6 +95,23 @@ dialog::backdrop{background:#0008}
 <p class="hint muted">Se pagan primero las que elijas, de la más antigua a la más nueva. Lo que sobre va a la factura pendiente más antigua.</p>
 <label>Nota (opcional)<input type="text" id="fNota" maxlength="120"></label>
 <div class="acts"><button type="button" class="ghost" id="cancel">Cancelar</button><button type="submit" class="save" id="saveBtn">Guardar pago</button></div>
+</form>
+</dialog>
+
+<dialog id="dlgF">
+<form id="ff">
+<h2 style="margin:0">Añadir factura</h2>
+<div class="two">
+<label>Código<input type="text" id="aCod" maxlength="40" required></label>
+<label>Nº pedido<input type="text" id="aPed" maxlength="40"></label>
+</div>
+<div class="two">
+<label>Fecha<input type="date" id="aFecha" required></label>
+<label>Importe (€)<input type="number" id="aImp" step="0.01" min="0.01" inputmode="decimal" required></label>
+</div>
+<label class="chk"><input type="checkbox" id="aAntes"> Ya estaba pagada antes</label>
+<p class="hint muted" id="aMsg" role="status"></p>
+<div class="acts"><button type="button" class="ghost" id="cancelF">Cancelar</button><button type="submit" class="save" id="saveF">Guardar factura</button></div>
 </form>
 </dialog>
 
@@ -200,6 +221,22 @@ $("f").addEventListener("submit", async e => {
   try { pintar(await llamar({ accion: "pagar", fecha: $("fFecha").value, importe, facturas, nota: $("fNota").value.trim() })); $("dlg").close(); say("Pago de " + eur(importe) + " guardado."); }
   catch (err) { say("No se ha podido guardar el pago. Comprueba la conexión y vuelve a intentarlo.", true); }
   btn.disabled = false; btn.textContent = "Guardar pago";
+});
+
+$("openF").addEventListener("click", () => {
+  const d = new Date(); $("aFecha").value = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  for (const i of ["aCod", "aPed", "aImp"]) $(i).value = ""; $("aAntes").checked = false; $("aMsg").textContent = "";
+  $("dlgF").showModal();
+});
+$("cancelF").addEventListener("click", () => $("dlgF").close());
+$("ff").addEventListener("submit", async e => {
+  e.preventDefault();
+  const cod = $("aCod").value.trim(), importe = parseFloat($("aImp").value);
+  if (!cod || !(importe > 0)) return;
+  const btn = $("saveF"); btn.disabled = true; btn.textContent = "Guardando…"; $("aMsg").textContent = "";
+  try { pintar(await llamar({ accion: "factura", cod, pedido: $("aPed").value.trim(), fecha: $("aFecha").value, importe, antes: $("aAntes").checked })); $("dlgF").close(); say("Factura " + cod + " añadida."); }
+  catch (err) { $("aMsg").textContent = err.message === "repetida" ? "Esa factura ya está en la lista." : err.message === "lleno" ? "La hoja no tiene más filas libres para facturas." : "No se ha podido guardar la factura. Prueba otra vez."; }
+  btn.disabled = false; btn.textContent = "Guardar factura";
 });
 
 try { const c = JSON.parse(localStorage.getItem("cache") || "null"); if (c?.d) pintar(c.d); } catch {}
