@@ -19,7 +19,7 @@ function salida_(obj) {
 }
 
 function fecha_(d) {
-  return d instanceof Date ? Utilities.formatDate(d, ZONA, 'dd/MM/yyyy') : String(d || '');
+  return d && typeof d.getTime === 'function' ? Utilities.formatDate(d, ZONA, 'dd/MM/yyyy') : String(d || '');
 }
 
 function datos_() {
