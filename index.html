@@ -81,6 +81,16 @@ dialog::backdrop{background:#0008}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
 .hint{margin:-4px 0 0;font-size:14px}
 .acts{display:flex;gap:10px;justify-content:flex-end}
+.pick{border:1px solid var(--line);border-radius:12px;padding:6px 12px 10px;margin:0}
+.pick legend{font-weight:600;font-size:14px;padding:0 4px}
+#fLista{max-height:40vh;overflow:auto}
+.it{display:flex;align-items:center;gap:10px;min-height:48px;font-weight:400;font-size:15px;border-bottom:1px solid var(--line);cursor:pointer}
+.it:last-child{border-bottom:0}
+.it input{width:22px;min-height:22px;flex:none;accent-color:var(--blue)}
+.it span{flex:1}
+.it small{display:block;font-size:13px}
+.it b{font-variant-numeric:tabular-nums}
+#fSel{margin:6px 0 0}
 </style>
 <dialog id="dlg">
 <form id="f">
@@ -89,10 +99,8 @@ dialog::backdrop{background:#0008}
 <label>Fecha<input type="date" id="fFecha" required></label>
 <label>Importe (€)<input type="number" id="fImp" step="0.01" min="0.01" inputmode="decimal" required></label>
 </div>
-<label>¿A qué factura va?<select id="fF1"></select></label>
-<label>Otra factura (opcional)<select id="fF2"></select></label>
-<label>Otra más (opcional)<select id="fF3"></select></label>
-<p class="hint muted">Se pagan primero las que elijas, de la más antigua a la más nueva. Lo que sobre va a la factura pendiente más antigua.</p>
+<fieldset class="pick"><legend>¿Qué facturas pagas? (hasta 3)</legend><div id="fLista"></div><p class="hint muted" id="fSel"></p></fieldset>
+<p class="hint muted">Se pagan primero las marcadas, de la más antigua a la más nueva. Lo que sobre va a la factura pendiente más antigua.</p>
 <label>Nota (opcional)<input type="text" id="fNota" maxlength="120"></label>
 <div class="acts"><button type="button" class="ghost" id="cancel">Cancelar</button><button type="submit" class="save" id="saveBtn">Guardar pago</button></div>
 </form>
@@ -203,12 +211,21 @@ $("cfg").addEventListener("submit", async e => {
 $("ajustes").addEventListener("click", () => { $("cUrl").value = store.get("url"); $("cClave").value = ""; $("cMsg").textContent = ""; verConfig($("cfg").hidden); });
 $("reload").addEventListener("click", cargar);
 $("cancel").addEventListener("click", () => $("dlg").close());
+let auto = true;
+function actualizarSel() {
+  const m = [...document.querySelectorAll("#fLista input:checked")];
+  const s = Math.round(m.reduce((a, c) => a + Number(c.dataset.p), 0) * 100) / 100;
+  document.querySelectorAll("#fLista input").forEach(c => { c.disabled = !c.checked && m.length >= 3; });
+  $("fSel").textContent = m.length ? m.length + (m.length > 1 ? " marcadas: " : " marcada: ") + eur(s) + (m.length >= 3 ? " · máximo 3" : "") : "Si no marcas ninguna, el pago va a la más antigua.";
+  if (auto) $("fImp").value = m.length ? s.toFixed(2) : "";
+}
+$("fLista").addEventListener("change", actualizarSel);
+$("fImp").addEventListener("input", () => { auto = false; });
 $("open").addEventListener("click", () => {
   if (!datos) { say("Primero hay que cargar los datos.", true); return; }
   const pend = datos.facturas.filter(x => !x.antes && x.estado !== "Cobrado");
-  const opts = '<option value="">Ninguna</option>' + pend.map(x => `<option value="${esc(x.cod)}">${esc(x.cod)} · faltan ${esc(eur(x.pendiente))}</option>`).join("");
-  for (const id of ["fF1", "fF2", "fF3"]) $(id).innerHTML = opts;
-  $("fF1").options[0].textContent = "La más antigua (automático)";
+  $("fLista").innerHTML = pend.length ? pend.map(x => '<label class="it"><input type="checkbox" value="' + esc(x.cod) + '" data-p="' + Number(x.pendiente) + '"><span>' + esc(x.cod) + '<small class="muted">' + esc(x.fecha) + (x.estado === "Cobrado parcial" ? " · parcial" : "") + '</small></span><b>' + esc(eur(x.pendiente)) + '</b></label>').join("") : '<p class="hint muted">No hay facturas pendientes.</p>';
+  auto = true; actualizarSel();
   const d = new Date(); $("fFecha").value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   $("fImp").value = ""; $("fNota").value = "";
   $("dlg").showModal();
@@ -216,7 +233,7 @@ $("open").addEventListener("click", () => {
 $("f").addEventListener("submit", async e => {
   e.preventDefault();
   const importe = parseFloat($("fImp").value); if (!(importe > 0)) return;
-  const facturas = [...new Set([$("fF1").value, $("fF2").value, $("fF3").value].filter(Boolean))];
+  const facturas = [...document.querySelectorAll("#fLista input:checked")].map(c => c.value).slice(0, 3);
   const btn = $("saveBtn"); btn.disabled = true; btn.textContent = "Guardando…";
   try { pintar(await llamar({ accion: "pagar", fecha: $("fFecha").value, importe, facturas, nota: $("fNota").value.trim() })); $("dlg").close(); say("Pago de " + eur(importe) + " guardado."); }
   catch (err) { say("No se ha podido guardar el pago. Comprueba la conexión y vuelve a intentarlo.", true); }
