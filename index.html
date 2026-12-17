@@ -99,7 +99,7 @@ dialog::backdrop{background:#0008}
 <label>Fecha<input type="date" id="fFecha" required></label>
 <label>Importe (€)<input type="number" id="fImp" step="0.01" min="0.01" inputmode="decimal" required></label>
 </div>
-<fieldset class="pick"><legend>¿Qué facturas pagas? (hasta 3)</legend><div id="fLista"></div><p class="hint muted" id="fSel"></p></fieldset>
+<fieldset class="pick"><legend>¿Qué facturas pagas?</legend><div id="fLista"></div><p class="hint muted" id="fSel"></p></fieldset>
 <p class="hint muted">Se pagan primero las marcadas, de la más antigua a la más nueva. Lo que sobre va a la factura pendiente más antigua.</p>
 <label>Nota (opcional)<input type="text" id="fNota" maxlength="120"></label>
 <div class="acts"><button type="button" class="ghost" id="cancel">Cancelar</button><button type="submit" class="save" id="saveBtn">Guardar pago</button></div>
@@ -215,8 +215,7 @@ let auto = true;
 function actualizarSel() {
   const m = [...document.querySelectorAll("#fLista input:checked")];
   const s = Math.round(m.reduce((a, c) => a + Number(c.dataset.p), 0) * 100) / 100;
-  document.querySelectorAll("#fLista input").forEach(c => { c.disabled = !c.checked && m.length >= 3; });
-  $("fSel").textContent = m.length ? m.length + (m.length > 1 ? " marcadas: " : " marcada: ") + eur(s) + (m.length >= 3 ? " · máximo 3" : "") : "Si no marcas ninguna, el pago va a la más antigua.";
+  $("fSel").textContent = m.length ? m.length + (m.length > 1 ? " marcadas: " : " marcada: ") + eur(s) : "Si no marcas ninguna, el pago va a la más antigua.";
   if (auto) $("fImp").value = m.length ? s.toFixed(2) : "";
 }
 $("fLista").addEventListener("change", actualizarSel);
@@ -233,7 +232,7 @@ $("open").addEventListener("click", () => {
 $("f").addEventListener("submit", async e => {
   e.preventDefault();
   const importe = parseFloat($("fImp").value); if (!(importe > 0)) return;
-  const facturas = [...document.querySelectorAll("#fLista input:checked")].map(c => c.value).slice(0, 3);
+  const facturas = [...document.querySelectorAll("#fLista input:checked")].map(c => c.value);
   const btn = $("saveBtn"); btn.disabled = true; btn.textContent = "Guardando…";
   try { pintar(await llamar({ accion: "pagar", fecha: $("fFecha").value, importe, facturas, nota: $("fNota").value.trim() })); $("dlg").close(); say("Pago de " + eur(importe) + " guardado."); }
   catch (err) { say("No se ha podido guardar el pago. Comprueba la conexión y vuelve a intentarlo.", true); }

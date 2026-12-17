@@ -46,7 +46,7 @@ function datos_() {
     .map(x => ({
       fecha: fecha_(x[0]),
       importe: Number(x[1]) || 0,
-      facturas: [x[2], x[3], x[4]].filter(v => v !== '').map(String),
+      facturas: [x[2], x[3], x[4]].join(',').split(',').map(s => s.trim()).filter(s => s !== ''),
       nota: String(x[5] || '')
     }));
 
@@ -65,13 +65,12 @@ function apuntarPago_(b) {
     const i = filas.findIndex(x => x[0] === '' && x[1] === '');
     if (i < 0) return { error: 'lleno' };
 
-    const fs = (Array.isArray(b.facturas) ? b.facturas : []).slice(0, 3).map(String);
-    while (fs.length < 3) fs.push('');
+    const fs = (Array.isArray(b.facturas) ? b.facturas : []).map(s => String(s).trim()).filter(s => s !== '');
     const p = String(b.fecha || '').split('-').map(Number);
     const fecha = p[0] ? new Date(p[0], p[1] - 1, p[2]) : new Date();
     const nota = String(b.nota || '').slice(0, 120);
 
-    hp.getRange(6 + i, 1, 1, 6).setValues([[fecha, importe, fs[0], fs[1], fs[2], nota]]);
+    hp.getRange(6 + i, 1, 1, 6).setValues([[fecha, importe, fs.join(', '), '', '', nota]]);
     SpreadsheetApp.flush();
     return datos_();
   } finally {
