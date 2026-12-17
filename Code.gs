@@ -42,13 +42,16 @@ function datos_() {
     }));
 
   const pagos = hp.getRange('A6:F300').getValues()
-    .filter(x => x[0] !== '' || x[1] !== '')
-    .map(x => ({
+    .map((x, i) => ({
+      fila: 6 + i,
       fecha: fecha_(x[0]),
       importe: Number(x[1]) || 0,
       facturas: [x[2], x[3], x[4]].join(',').split(',').map(s => s.trim()).filter(s => s !== ''),
-      nota: String(x[5] || '')
-    }));
+      nota: String(x[5] || ''),
+      vacio: x[0] === '' && x[1] === ''
+    }))
+    .filter(p => !p.vacio)
+    .map(p => { delete p.vacio; return p; });
 
   return { total: r[0], pagado: r[1], saldo: r[2], facturas: facturas, pagos: pagos };
 }
@@ -103,12 +106,64 @@ function apuntarFactura_(b) {
   }
 }
 
+// Comprueba que la fila sigue siendo el pago que se ve en la web.
+function filaPago_(hp, b) {
+  const fila = Number(b.fila);
+  if (!(fila >= 6 && fila <= 300)) return null;
+  const x = hp.getRange(fila, 1, 1, 2).getValues()[0];
+  const o = b.orig || {};
+  if (fecha_(x[0]) !== String(o.fecha || '') || (Number(x[1]) || 0) !== (Number(o.importe) || 0)) return null;
+  return fila;
+}
+
+function editarPago_(b) {
+  const importe = Number(b.importe);
+  if (!(importe > 0)) return { error: 'importe' };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const hp = SpreadsheetApp.getActive().getSheetByName('Pagos');
+    const fila = filaPago_(hp, b);
+    if (!fila) return { error: 'cambiado' };
+    const fs = (Array.isArray(b.facturas) ? b.facturas : []).map(s => String(s).trim()).filter(s => s !== '');
+    const p = String(b.fecha || '').split('-').map(Number);
+    const fecha = p[0] ? new Date(p[0], p[1] - 1, p[2]) : new Date();
+    hp.getRange(fila, 1, 1, 6).setValues([[fecha, importe, fs.join(', '), '', '', String(b.nota || '').slice(0, 120)]]);
+    SpreadsheetApp.flush();
+    return datos_();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Borra el pago y sube los de debajo, para no dejar huecos.
+function borrarPago_(b) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const hp = SpreadsheetApp.getActive().getSheetByName('Pagos');
+    const fila = filaPago_(hp, b);
+    if (!fila) return { error: 'cambiado' };
+    const r = hp.getRange(fila, 1, 300 - fila + 1, 6);
+    const vals = r.getValues();
+    vals.shift();
+    vals.push(['', '', '', '', '', '']);
+    r.setValues(vals);
+    SpreadsheetApp.flush();
+    return datos_();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function doPost(e) {
   let b;
   try { b = JSON.parse(e.postData.contents); } catch (_) { return salida_({ error: 'peticion' }); }
   if (!claveOk_(b.clave)) return salida_({ error: 'clave' });
   if (b.accion === 'pagar') return salida_(apuntarPago_(b));
   if (b.accion === 'factura') return salida_(apuntarFactura_(b));
+  if (b.accion === 'editarPago') return salida_(editarPago_(b));
+  if (b.accion === 'borrarPago') return salida_(borrarPago_(b));
   return salida_(datos_());
 }
 
