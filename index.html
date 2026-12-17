@@ -63,11 +63,11 @@ input,select{min-height:44px;border:1px solid var(--line);border-radius:12px;pad
 .ghost{background:var(--box);color:var(--ink)}
 </style>
 <form class="cfg" id="cfg" hidden>
-<h1>Conectar con tu hoja</h1>
-<p class="muted">Pega la dirección de la aplicación web de Apps Script y la clave que pusiste en ella. Se guardan solo en este móvil o navegador.</p>
-<label>Dirección de la aplicación web<input type="url" id="cUrl" placeholder="https://script.google.com/macros/s/…/exec" required></label>
+<h1>Entrar</h1>
+<p class="muted">Escribe tu clave. Se guarda en este móvil y no te la volverá a pedir.</p>
+<input type="hidden" id="cUrl">
 <label>Clave<input type="password" id="cClave" autocomplete="current-password" required></label>
-<button type="submit" class="save">Guardar y cargar</button>
+<button type="submit" class="save">Entrar</button>
 <p id="cMsg" role="status" class="muted"></p>
 </form>
 
@@ -151,12 +151,14 @@ const $ = i => document.getElementById(i);
 const eur = v => (Number(v) || 0).toLocaleString("es-ES", { style: "currency", currency: "EUR" });
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const store = { get(k) { try { return localStorage.getItem(k) || ""; } catch { return ""; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+const SERVIDOR = "https://script.google.com/macros/s/AKfycbzt71bYR1cv3e8v-AC-V8AcKVNZ0NeKTbuw4AZ0D8pOZbuG6OLufIbXqKPl_zCpHjP9wA/exec";
 let datos = null, busy = false;
+try { navigator.storage?.persist?.(); } catch {}
 
 const say = (t, bad) => { $("msg").textContent = t; $("msg").style.color = bad ? "var(--red)" : ""; };
 
 async function llamar(cuerpo) {
-  const url = store.get("url"), clave = store.get("clave");
+  const url = store.get("url") || SERVIDOR, clave = store.get("clave");
   if (!url || !clave) throw new Error("sin-config");
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ ...cuerpo, clave }) });
   const j = await r.json();
@@ -200,12 +202,12 @@ async function cargar() {
 
 $("cfg").addEventListener("submit", async e => {
   e.preventDefault();
-  const url = $("cUrl").value.trim();
-  if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) { $("cMsg").textContent = "La dirección debe empezar por https://script.google.com/"; return; }
+  const url = $("cUrl").value.trim() || SERVIDOR;
+  if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) { $("cMsg").textContent = "Dirección del servidor no válida."; return; }
   store.set("url", url); store.set("clave", $("cClave").value);
   $("cMsg").textContent = "Comprobando…";
   try { pintar(await llamar({ accion: "datos" })); $("cMsg").textContent = ""; verConfig(false); say("Conectado."); }
-  catch (err) { $("cMsg").textContent = err.message === "clave" ? "La clave no coincide con la de Apps Script." : "No se ha podido conectar. Revisa la dirección y que la implementación sea para «Cualquier usuario»."; }
+  catch (err) { $("cMsg").textContent = err.message === "clave" ? "La clave no coincide con la de Apps Script." : "No se ha podido conectar. Comprueba la conexión a internet."; }
 });
 
 $("ajustes").addEventListener("click", () => { $("cUrl").value = store.get("url"); $("cClave").value = ""; $("cMsg").textContent = ""; verConfig($("cfg").hidden); });
@@ -256,7 +258,7 @@ $("ff").addEventListener("submit", async e => {
 });
 
 try { const c = JSON.parse(localStorage.getItem("cache") || "null"); if (c?.d) pintar(c.d); } catch {}
-if (store.get("url")) cargar(); else verConfig(true);
+if (store.get("clave")) cargar(); else verConfig(true);
 }
 </script>
 </body>
