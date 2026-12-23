@@ -73,8 +73,23 @@ input,select{min-height:44px;border:1px solid var(--line);border-radius:12px;pad
 <input type="hidden" id="cUrl">
 <label>Clave<input type="password" id="cClave" autocomplete="current-password" required></label>
 <button type="submit" class="save">Entrar</button>
+<button type="button" class="ghost" id="cfgVolver" hidden>Volver</button>
 <p id="cMsg" role="status" class="muted"></p>
 </form>
+
+<style>
+.back{margin-top:16px}
+.wide{width:100%}
+#panel h2:first-of-type{margin-top:20px}
+</style>
+<section id="panel" hidden>
+<button type="button" class="ghost back" id="volver">← Volver</button>
+<h2>Ajustes</h2>
+<button type="button" class="ghost wide" id="cambiarClave">Cambiar clave</button>
+<h2>Actividad</h2>
+<p class="muted" style="margin:-4px 0 12px;font-size:14px">Lo último que se ha hecho desde la web, lo más reciente arriba.</p>
+<div class="list" id="registro"><p class="empty muted">Cargando…</p></div>
+</section>
 
 <style>
 dialog{border:0;border-radius:20px;padding:0;width:min(520px,94vw);background:var(--bg);color:var(--ink)}
@@ -197,7 +212,7 @@ function pintar(d) {
     <span class="m" style="grid-column:1/-1">${x.facturas.length ? "A " + x.facturas.map(esc).join(", ") : "Sin factura elegida: va a la más antigua"}${x.nota ? " · " + esc(x.nota) : ""}</span></div>`).join("") : '<p class="empty muted">Aún no hay pagos apuntados.</p>';
 }
 
-function verConfig(on) { $("cfg").hidden = !on; $("vista").hidden = $("listas").hidden = on; }
+function verConfig(on) { $("panel").hidden = true; $("cfg").hidden = !on; $("vista").hidden = $("listas").hidden = on; $("cfgVolver").hidden = !(on && store.get("clave")); }
 
 async function cargar() {
   if (busy) return; busy = true; say("Actualizando…");
@@ -220,7 +235,18 @@ $("cfg").addEventListener("submit", async e => {
   catch (err) { $("cMsg").textContent = err.message === "clave" ? "La clave no coincide con la de Apps Script." : "No se ha podido conectar. Comprueba la conexión a internet."; }
 });
 
-$("ajustes").addEventListener("click", () => { $("cUrl").value = store.get("url"); $("cClave").value = ""; $("cMsg").textContent = ""; verConfig($("cfg").hidden); });
+function verPanel(on) { $("cfg").hidden = true; $("panel").hidden = !on; $("vista").hidden = $("listas").hidden = on; if (on) { cargarRegistro(); window.scrollTo(0, 0); } }
+async function cargarRegistro() {
+  $("registro").innerHTML = '<p class="empty muted">Cargando…</p>';
+  try {
+    const l = (await llamar({ accion: "registro" })).registro || [];
+    $("registro").innerHTML = l.length ? l.map(x => '<div class="row"><span class="n">' + esc(x.accion) + '</span><span class="a" style="font-weight:400;font-size:14px;color:var(--soft)">' + esc(x.fecha) + '</span><span class="m" style="grid-column:1/-1">' + esc(x.detalle) + '</span></div>').join("") : '<p class="empty muted">Aún no hay actividad. A partir de ahora se apuntará aquí todo lo que hagas desde la web.</p>';
+  } catch (e) { $("registro").innerHTML = '<p class="empty muted">No se ha podido cargar la actividad. Comprueba la conexión.</p>'; }
+}
+$("ajustes").addEventListener("click", () => verPanel($("panel").hidden));
+$("volver").addEventListener("click", () => verPanel(false));
+$("cfgVolver").addEventListener("click", () => verConfig(false));
+$("cambiarClave").addEventListener("click", () => { $("cUrl").value = store.get("url"); $("cClave").value = ""; $("cMsg").textContent = ""; verConfig(true); });
 $("reload").addEventListener("click", cargar);
 $("cancel").addEventListener("click", () => $("dlg").close());
 let auto = true, editando = null;

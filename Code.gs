@@ -75,6 +75,7 @@ function apuntarPago_(b) {
     const nota = String(b.nota || '').slice(0, 120);
 
     hp.getRange(6 + i, 1, 1, 6).setValues([[fecha, importe, fs.join(', '), '', '', nota]]);
+    log_('Pago apuntado', pagoTxt_([fecha, importe, fs.join(', '), '', '', nota]));
     SpreadsheetApp.flush();
     return datos_();
   } finally {
@@ -100,6 +101,7 @@ function apuntarFactura_(b) {
     const fecha = p[0] ? new Date(p[0], p[1] - 1, p[2]) : new Date();
     hf.getRange(6 + i, 1, 1, 4).setValues([[cod, String(b.pedido || '').trim(), fecha, importe]]);
     hf.getRange(6 + i, 8).setValue(b.antes === true);
+    log_('Factura añadida', facturaTxt_([cod, String(b.pedido || '').trim(), fecha, importe], b.antes === true));
     SpreadsheetApp.flush();
     return datos_();
   } finally {
@@ -129,7 +131,10 @@ function editarPago_(b) {
     const fs = (Array.isArray(b.facturas) ? b.facturas : []).map(s => String(s).trim()).filter(s => s !== '');
     const p = String(b.fecha || '').split('-').map(Number);
     const fecha = p[0] ? new Date(p[0], p[1] - 1, p[2]) : new Date();
-    hp.getRange(fila, 1, 1, 6).setValues([[fecha, importe, fs.join(', '), '', '', String(b.nota || '').slice(0, 120)]]);
+    const antes = hp.getRange(fila, 1, 1, 6).getValues()[0];
+    const nuevo = [fecha, importe, fs.join(', '), '', '', String(b.nota || '').slice(0, 120)];
+    hp.getRange(fila, 1, 1, 6).setValues([nuevo]);
+    log_('Pago corregido', 'Antes: ' + pagoTxt_(antes) + '  →  Ahora: ' + pagoTxt_(nuevo));
     SpreadsheetApp.flush();
     return datos_();
   } finally {
@@ -147,6 +152,7 @@ function borrarPago_(b) {
     if (!fila) return { error: 'cambiado' };
     const r = hp.getRange(fila, 1, 300 - fila + 1, 6);
     const vals = r.getValues();
+    log_('Pago eliminado', pagoTxt_(vals[0]));
     vals.shift();
     vals.push(['', '', '', '', '', '']);
     r.setValues(vals);
@@ -196,8 +202,10 @@ function editarFactura_(b) {
     if (cods.some((x, i) => 6 + i !== fila && String(x[0]).trim().toLowerCase() === cod.toLowerCase())) return { error: 'repetida' };
     const p = String(b.fecha || '').split('-').map(Number);
     const fecha = p[0] ? new Date(p[0], p[1] - 1, p[2]) : new Date();
+    const antesF = hf.getRange(fila, 1, 1, 8).getValues()[0];
     hf.getRange(fila, 1, 1, 4).setValues([[cod, String(b.pedido || '').trim(), fecha, importe]]);
     hf.getRange(fila, 8).setValue(b.antes === true);
+    log_('Factura corregida', 'Antes: ' + facturaTxt_(antesF.slice(0, 4), antesF[7] === true) + '  →  Ahora: ' + facturaTxt_([cod, String(b.pedido || '').trim(), fecha, importe], b.antes === true));
     const viejo = String(b.orig.cod).trim();
     if (viejo !== cod) cambiarCodigoEnPagos_(viejo, cod);
     SpreadsheetApp.flush();
@@ -220,7 +228,9 @@ function borrarFactura_(b) {
     const n = 60 - fila + 1;
     const rDatos = hf.getRange(fila, 1, n, 4);
     const rAntes = hf.getRange(fila, 8, n, 1);
-    const v1 = rDatos.getValues(); v1.shift(); v1.push(['', '', '', '']);
+    const v1 = rDatos.getValues();
+    log_('Factura eliminada', facturaTxt_(v1[0], rAntes.getValues()[0][0] === true));
+    v1.shift(); v1.push(['', '', '', '']);
     const v2 = rAntes.getValues(); v2.shift(); v2.push([false]);
     rDatos.setValues(v1);
     rAntes.setValues(v2);
@@ -230,6 +240,44 @@ function borrarFactura_(b) {
   } finally {
     lock.releaseLock();
   }
+}
+
+// ---------- Registro de actividad ----------
+function eur_(n) { return (Number(n) || 0).toFixed(2).replace('.', ',') + ' €'; }
+
+function pagoTxt_(x) {
+  const fs = [x[2], x[3], x[4]].join(',').split(',').map(s => s.trim()).filter(s => s !== '');
+  return [fecha_(x[0]) || 'sin fecha', eur_(x[1]), fs.length ? fs.join(', ') : 'a la más antigua'].join(' · ') + (x[5] ? ' · ' + x[5] : '');
+}
+
+function facturaTxt_(x, antes) {
+  return [x[0], x[1] || 'sin pedido', fecha_(x[2]) || 'sin fecha', eur_(x[3])].join(' · ') + (antes ? ' · pagada antes' : '');
+}
+
+function log_(accion, detalle) {
+  const ss = SpreadsheetApp.getActive();
+  let sh = ss.getSheetByName('Registro');
+  if (!sh) {
+    sh = ss.insertSheet('Registro');
+    sh.getRange(1, 1, 1, 3).setValues([['Fecha', 'Acción', 'Detalle']]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+    sh.setColumnWidth(1, 140); sh.setColumnWidth(2, 140); sh.setColumnWidth(3, 640);
+    sh.getRange('A:A').setNumberFormat('dd/mm/yyyy hh:mm');
+  }
+  sh.appendRow([new Date(), accion, String(detalle)]);
+}
+
+function registro_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName('Registro');
+  if (!sh || sh.getLastRow() < 2) return { registro: [] };
+  const last = sh.getLastRow();
+  const n = Math.min(200, last - 1);
+  const vals = sh.getRange(last - n + 1, 1, n, 3).getValues().reverse();
+  return { registro: vals.map(r => ({
+    fecha: r[0] && typeof r[0].getTime === 'function' ? Utilities.formatDate(r[0], ZONA, 'dd/MM/yyyy HH:mm') : String(r[0]),
+    accion: String(r[1]),
+    detalle: String(r[2])
+  })) };
 }
 
 function doPost(e) {
@@ -242,6 +290,7 @@ function doPost(e) {
   if (b.accion === 'borrarPago') return salida_(borrarPago_(b));
   if (b.accion === 'editarFactura') return salida_(editarFactura_(b));
   if (b.accion === 'borrarFactura') return salida_(borrarFactura_(b));
+  if (b.accion === 'registro') return salida_(registro_());
   return salida_(datos_());
 }
 
