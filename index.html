@@ -6,7 +6,12 @@
 <title>Facturas y pagos</title>
 <meta name="theme-color" content="#0a5cff">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Facturas">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -297,6 +302,10 @@ $("ff").addEventListener("submit", async e => {
   catch (err) { $("aMsg").textContent = err.message === "repetida" ? "Esa factura ya está en la lista." : err.message === "lleno" ? "La hoja no tiene más filas libres para facturas." : err.message === "cambiado" ? "Esta factura ha cambiado en la hoja. Cierra, pulsa ↻ y vuelve a intentarlo." : "No se ha podido guardar la factura. Prueba otra vez."; }
   btn.disabled = false; btn.textContent = eraF ? "Guardar cambios" : "Guardar factura";
 });
+
+// Enlace personal: .../facturas/#k=CLAVE guarda la clave y la quita de la barra.
+try { const mk = location.hash.match(/[#&]k=([^&]+)/); if (mk) { store.set("clave", decodeURIComponent(mk[1])); history.replaceState(null, "", location.pathname + location.search); } } catch {}
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
 try { const c = JSON.parse(localStorage.getItem("cache") || "null"); if (c?.d) pintar(c.d); } catch {}
 if (store.get("clave")) cargar(); else verConfig(true);
