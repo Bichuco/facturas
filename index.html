@@ -86,9 +86,28 @@ input,select{min-height:44px;border:1px solid var(--line);border-radius:12px;pad
 <button type="button" class="ghost back" id="volver">← Volver</button>
 <h2>Ajustes</h2>
 <button type="button" class="ghost wide" id="cambiarClave">Cambiar clave</button>
-<h2>Actividad</h2>
-<p class="muted" style="margin:-4px 0 12px;font-size:14px">Lo último que se ha hecho desde la web, lo más reciente arriba.</p>
-<div class="list" id="registro"><p class="empty muted">Cargando…</p></div>
+<button type="button" class="ghost wide" id="abrirLog" style="margin-top:10px">Registro de actividad ›</button>
+</section>
+
+<style>
+.filtro{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:10px;align-items:end;margin-top:8px}
+.filtro input{background:var(--box)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 4px}
+.chips button{min-height:36px;padding:0 14px;font-size:14px}
+#lInfo{font-size:14px;margin:8px 0 12px}
+@media(max-width:440px){.filtro{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.filtro button{grid-column:1/-1}}
+</style>
+<section id="logView" hidden>
+<button type="button" class="ghost back" id="volverLog">← Volver a ajustes</button>
+<h2>Registro de actividad</h2>
+<form class="filtro" id="fLog">
+<label>Desde<input type="date" id="lDesde"></label>
+<label>Hasta<input type="date" id="lHasta"></label>
+<button type="submit" class="save">Filtrar</button>
+</form>
+<div class="chips"><button type="button" class="ghost" data-r="0">Hoy</button><button type="button" class="ghost" data-r="7">7 días</button><button type="button" class="ghost" data-r="30">30 días</button><button type="button" class="ghost" data-r="-1">Todo</button></div>
+<p class="muted" id="lInfo"></p>
+<div class="list" id="registro"></div>
 </section>
 
 <style>
@@ -212,7 +231,7 @@ function pintar(d) {
     <span class="m" style="grid-column:1/-1">${x.facturas.length ? "A " + x.facturas.map(esc).join(", ") : "Sin factura elegida: va a la más antigua"}${x.nota ? " · " + esc(x.nota) : ""}</span></div>`).join("") : '<p class="empty muted">Aún no hay pagos apuntados.</p>';
 }
 
-function verConfig(on) { $("panel").hidden = true; $("cfg").hidden = !on; $("vista").hidden = $("listas").hidden = on; $("cfgVolver").hidden = !(on && store.get("clave")); }
+function verConfig(on) { $("panel").hidden = true; $("logView").hidden = true; $("cfg").hidden = !on; $("vista").hidden = $("listas").hidden = on; $("cfgVolver").hidden = !(on && store.get("clave")); }
 
 async function cargar() {
   if (busy) return; busy = true; say("Actualizando…");
@@ -235,15 +254,27 @@ $("cfg").addEventListener("submit", async e => {
   catch (err) { $("cMsg").textContent = err.message === "clave" ? "La clave no coincide con la de Apps Script." : "No se ha podido conectar. Comprueba la conexión a internet."; }
 });
 
-function verPanel(on) { $("cfg").hidden = true; $("panel").hidden = !on; $("vista").hidden = $("listas").hidden = on; if (on) { cargarRegistro(); window.scrollTo(0, 0); } }
+function verPanel(on) { $("cfg").hidden = true; $("logView").hidden = true; $("panel").hidden = !on; $("vista").hidden = $("listas").hidden = on; if (on) window.scrollTo(0, 0); }
+const isoDia = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+function rango(dias) { const hoy = new Date(); if (dias < 0) { $("lDesde").value = ""; $("lHasta").value = ""; } else { const d = new Date(); d.setDate(d.getDate() - dias); $("lDesde").value = isoDia(d); $("lHasta").value = isoDia(hoy); } cargarRegistro(); }
+function verLog() { $("panel").hidden = true; $("logView").hidden = false; window.scrollTo(0, 0); if (!$("lDesde").value && !$("lHasta").value && !$("registro").dataset.cargado) rango(30); else cargarRegistro(); }
 async function cargarRegistro() {
-  $("registro").innerHTML = '<p class="empty muted">Cargando…</p>';
+  const desde = $("lDesde").value, hasta = $("lHasta").value;
+  if (desde && hasta && desde > hasta) { $("lInfo").textContent = "La fecha «Desde» no puede ser posterior a «Hasta»."; return; }
+  $("lInfo").textContent = "Cargando…"; $("registro").innerHTML = "";
   try {
-    const l = (await llamar({ accion: "registro" })).registro || [];
-    $("registro").innerHTML = l.length ? l.map(x => '<div class="row"><span class="n">' + esc(x.accion) + '</span><span class="a" style="font-weight:400;font-size:14px;color:var(--soft)">' + esc(x.fecha) + '</span><span class="m" style="grid-column:1/-1">' + esc(x.detalle) + '</span></div>').join("") : '<p class="empty muted">Aún no hay actividad. A partir de ahora se apuntará aquí todo lo que hagas desde la web.</p>';
-  } catch (e) { $("registro").innerHTML = '<p class="empty muted">No se ha podido cargar la actividad. Comprueba la conexión.</p>'; }
+    const r = await llamar({ accion: "registro", desde, hasta });
+    const l = r.registro || [], total = r.total ?? l.length;
+    $("registro").dataset.cargado = "1";
+    $("lInfo").textContent = total ? total + (total === 1 ? " movimiento" : " movimientos") + (total > l.length ? " · se muestran los " + l.length + " más recientes" : "") : "";
+    $("registro").innerHTML = l.length ? l.map(x => '<div class="row"><span class="n">' + esc(x.accion) + '</span><span class="a" style="font-weight:400;font-size:14px;color:var(--soft)">' + esc(x.fecha) + '</span><span class="m" style="grid-column:1/-1">' + esc(x.detalle) + '</span></div>').join("") : '<p class="empty muted">No hay actividad en esas fechas.</p>';
+  } catch (e) { $("lInfo").textContent = "No se ha podido cargar el registro. Comprueba la conexión."; }
 }
-$("ajustes").addEventListener("click", () => verPanel($("panel").hidden));
+$("ajustes").addEventListener("click", () => verPanel($("panel").hidden && $("logView").hidden));
+$("abrirLog").addEventListener("click", verLog);
+$("volverLog").addEventListener("click", () => verPanel(true));
+$("fLog").addEventListener("submit", e => { e.preventDefault(); cargarRegistro(); });
+document.querySelector(".chips").addEventListener("click", e => { const b = e.target.closest("[data-r]"); if (b) rango(Number(b.dataset.r)); });
 $("volver").addEventListener("click", () => verPanel(false));
 $("cfgVolver").addEventListener("click", () => verConfig(false));
 $("cambiarClave").addEventListener("click", () => { $("cUrl").value = store.get("url"); $("cClave").value = ""; $("cMsg").textContent = ""; verConfig(true); });

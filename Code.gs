@@ -267,14 +267,17 @@ function log_(accion, detalle) {
   sh.appendRow([new Date(), accion, String(detalle)]);
 }
 
-function registro_() {
+function registro_(b) {
+  b = b || {};
   const sh = SpreadsheetApp.getActive().getSheetByName('Registro');
-  if (!sh || sh.getLastRow() < 2) return { registro: [] };
-  const last = sh.getLastRow();
-  const n = Math.min(200, last - 1);
-  const vals = sh.getRange(last - n + 1, 1, n, 3).getValues().reverse();
-  return { registro: vals.map(r => ({
-    fecha: r[0] && typeof r[0].getTime === 'function' ? Utilities.formatDate(r[0], ZONA, 'dd/MM/yyyy HH:mm') : String(r[0]),
+  if (!sh || sh.getLastRow() < 2) return { registro: [], total: 0 };
+  const vals = sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues();
+  const dia = s => { const p = String(s || '').split('-').map(Number); return p[0] ? new Date(p[0], p[1] - 1, p[2]) : null; };
+  const d1 = dia(b.desde), d2 = dia(b.hasta);
+  if (d2) d2.setDate(d2.getDate() + 1);
+  const l = vals.filter(r => r[0] && typeof r[0].getTime === 'function' && (!d1 || r[0] >= d1) && (!d2 || r[0] < d2)).reverse();
+  return { total: l.length, registro: l.slice(0, 500).map(r => ({
+    fecha: Utilities.formatDate(r[0], ZONA, 'dd/MM/yyyy HH:mm'),
     accion: String(r[1]),
     detalle: String(r[2])
   })) };
@@ -290,7 +293,7 @@ function doPost(e) {
   if (b.accion === 'borrarPago') return salida_(borrarPago_(b));
   if (b.accion === 'editarFactura') return salida_(editarFactura_(b));
   if (b.accion === 'borrarFactura') return salida_(borrarFactura_(b));
-  if (b.accion === 'registro') return salida_(registro_());
+  if (b.accion === 'registro') return salida_(registro_(b));
   return salida_(datos_());
 }
 
