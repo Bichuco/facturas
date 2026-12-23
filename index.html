@@ -86,6 +86,8 @@ input,select{min-height:44px;border:1px solid var(--line);border-radius:12px;pad
 <button type="button" class="ghost back" id="volver">← Volver</button>
 <h2>Ajustes</h2>
 <button type="button" class="ghost wide" id="cambiarClave">Cambiar clave</button>
+<form id="fDev" class="filtro" style="grid-template-columns:minmax(0,1fr) auto;margin-top:16px"><label>Nombre de este dispositivo<input type="text" id="devNombre" maxlength="30" placeholder="Ej.: Móvil de Raúl"></label><button type="submit" class="save">Guardar</button></form>
+<p class="muted" id="devInfo" style="font-size:14px;margin:6px 0 0"></p>
 <button type="button" class="ghost wide" id="abrirLog" style="margin-top:10px">Registro de actividad ›</button>
 </section>
 
@@ -95,6 +97,9 @@ input,select{min-height:44px;border:1px solid var(--line);border-radius:12px;pad
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 4px}
 .chips button{min-height:36px;padding:0 14px;font-size:14px}
 #lInfo{font-size:14px;margin:8px 0 12px}
+#fLog{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+#fLog button{grid-column:1/-1}
+#fLog select,#fDev input{background:var(--box)}
 @media(max-width:440px){.filtro{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.filtro button{grid-column:1/-1}}
 </style>
 <section id="logView" hidden>
@@ -103,6 +108,8 @@ input,select{min-height:44px;border:1px solid var(--line);border-radius:12px;pad
 <form class="filtro" id="fLog">
 <label>Desde<input type="date" id="lDesde"></label>
 <label>Hasta<input type="date" id="lHasta"></label>
+<label>Dispositivo<select id="lDisp"><option value="">Todos</option></select></label>
+<label>Tipo<select id="lAcc"><option value="">Todo</option><option>Entrada</option><option>Pago apuntado</option><option>Pago corregido</option><option>Pago eliminado</option><option>Factura añadida</option><option>Factura corregida</option><option>Factura eliminada</option><option>Clave incorrecta</option></select></label>
 <button type="submit" class="save">Filtrar</button>
 </form>
 <div class="chips"><button type="button" class="ghost" data-r="0">Hoy</button><button type="button" class="ghost" data-r="7">7 días</button><button type="button" class="ghost" data-r="30">30 días</button><button type="button" class="ghost" data-r="-1">Todo</button></div>
@@ -201,10 +208,20 @@ try { navigator.storage?.persist?.(); } catch {}
 
 const say = (t, bad) => { $("msg").textContent = t; $("msg").style.color = bad ? "var(--red)" : ""; };
 
+function devId() { let id = store.get("devId"); if (!id) { id = Math.random().toString(36).slice(2, 8); store.set("devId", id); } return id; }
+function dispositivo() {
+  const ua = navigator.userAgent;
+  const so = /iPhone/.test(ua) ? "iPhone" : (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) ? "iPad" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows" : /Mac OS X/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "Otro";
+  const nav = /SamsungBrowser/.test(ua) ? "Samsung Internet" : /EdgA?\/|EdgiOS/.test(ua) ? "Edge" : /CriOS|Chrome\//.test(ua) ? "Chrome" : /FxiOS|Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "Navegador";
+  let app = false; try { app = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true; } catch {}
+  const n = store.get("devName");
+  return (n ? n + " · " : "") + so + " · " + (app ? "app" : nav) + " · " + devId();
+}
+
 async function llamar(cuerpo) {
   const url = store.get("url") || SERVIDOR, clave = store.get("clave");
   if (!url || !clave) throw new Error("sin-config");
-  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ ...cuerpo, clave }) });
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ ...cuerpo, clave, disp: dispositivo() }) });
   const j = await r.json();
   if (j.error === "clave") throw new Error("clave");
   if (j.error) throw new Error(j.error);
@@ -238,9 +255,9 @@ function pintar(d) {
 
 function verConfig(on) { $("panel").hidden = true; $("logView").hidden = true; $("cfg").hidden = !on; $("vista").hidden = $("listas").hidden = on; $("cfgVolver").hidden = !(on && store.get("clave")); }
 
-async function cargar() {
+async function cargar(entrada) {
   if (busy) return; busy = true; say("Actualizando…");
-  try { pintar(await llamar({ accion: "datos" })); say("Actualizado a las " + new Date().toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })); }
+  try { pintar(await llamar({ accion: "datos", entrada: !!entrada })); say("Actualizado a las " + new Date().toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })); }
   catch (e) {
     if (e.message === "sin-config") verConfig(true);
     else if (e.message === "clave") { verConfig(true); $("cMsg").textContent = "La clave no coincide con la de Apps Script."; }
@@ -255,11 +272,11 @@ $("cfg").addEventListener("submit", async e => {
   if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) { $("cMsg").textContent = "Dirección del servidor no válida."; return; }
   store.set("url", url); store.set("clave", $("cClave").value);
   $("cMsg").textContent = "Comprobando…";
-  try { pintar(await llamar({ accion: "datos" })); $("cMsg").textContent = ""; verConfig(false); say("Conectado."); }
+  try { pintar(await llamar({ accion: "datos", entrada: true })); $("cMsg").textContent = ""; verConfig(false); say("Conectado."); }
   catch (err) { $("cMsg").textContent = err.message === "clave" ? "La clave no coincide con la de Apps Script." : "No se ha podido conectar. Comprueba la conexión a internet."; }
 });
 
-function verPanel(on) { $("cfg").hidden = true; $("logView").hidden = true; $("panel").hidden = !on; $("vista").hidden = $("listas").hidden = on; if (on) window.scrollTo(0, 0); }
+function verPanel(on) { $("cfg").hidden = true; $("logView").hidden = true; $("panel").hidden = !on; $("vista").hidden = $("listas").hidden = on; if (on) { window.scrollTo(0, 0); $("devNombre").value = store.get("devName"); $("devInfo").textContent = "En el registro aparece como: " + dispositivo(); } }
 const isoDia = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 function rango(dias) { const hoy = new Date(); if (dias < 0) { $("lDesde").value = ""; $("lHasta").value = ""; } else { const d = new Date(); d.setDate(d.getDate() - dias); $("lDesde").value = isoDia(d); $("lHasta").value = isoDia(hoy); } cargarRegistro(); }
 function verLog() { $("panel").hidden = true; $("logView").hidden = false; window.scrollTo(0, 0); if (!$("lDesde").value && !$("lHasta").value && !$("registro").dataset.cargado) rango(30); else cargarRegistro(); }
@@ -268,22 +285,27 @@ async function cargarRegistro() {
   if (desde && hasta && desde > hasta) { $("lInfo").textContent = "La fecha «Desde» no puede ser posterior a «Hasta»."; return; }
   $("lInfo").textContent = "Cargando…"; $("registro").innerHTML = "";
   try {
-    const r = await llamar({ accion: "registro", desde, hasta });
+    const r = await llamar({ accion: "registro", desde, hasta, filtroDisp: $("lDisp").value, filtroAccion: $("lAcc").value });
     const l = r.registro || [], total = r.total ?? l.length;
+    const sel = $("lDisp").value;
+    $("lDisp").innerHTML = '<option value="">Todos</option>' + (r.dispositivos || []).map(x => '<option value="' + esc(x) + '"' + (x === sel ? " selected" : "") + '>' + esc(x) + '</option>').join("");
     $("registro").dataset.cargado = "1";
     $("lInfo").textContent = total ? total + (total === 1 ? " movimiento" : " movimientos") + (total > l.length ? " · se muestran los " + l.length + " más recientes" : "") : "";
-    $("registro").innerHTML = l.length ? l.map(x => '<div class="row"><span class="n">' + esc(x.accion) + '</span><span class="a" style="font-weight:400;font-size:14px;color:var(--soft)">' + esc(x.fecha) + '</span><span class="m" style="grid-column:1/-1">' + esc(x.detalle) + '</span></div>').join("") : '<p class="empty muted">No hay actividad en esas fechas.</p>';
+    $("registro").innerHTML = l.length ? l.map(x => '<div class="row"><span class="n">' + esc(x.accion) + '</span><span class="a" style="font-weight:400;font-size:14px;color:var(--soft)">' + esc(x.fecha) + '</span><span class="m" style="grid-column:1/-1">' + esc(x.detalle) + '</span><span class="m" style="grid-column:1/-1;font-size:13px">' + esc(x.dispositivo || '') + '</span></div>').join("") : '<p class="empty muted">No hay actividad en esas fechas.</p>';
   } catch (e) { $("lInfo").textContent = "No se ha podido cargar el registro. Comprueba la conexión."; }
 }
 $("ajustes").addEventListener("click", () => verPanel($("panel").hidden && $("logView").hidden));
 $("abrirLog").addEventListener("click", verLog);
 $("volverLog").addEventListener("click", () => verPanel(true));
 $("fLog").addEventListener("submit", e => { e.preventDefault(); cargarRegistro(); });
+$("lDisp").addEventListener("change", cargarRegistro);
+$("lAcc").addEventListener("change", cargarRegistro);
+$("fDev").addEventListener("submit", e => { e.preventDefault(); store.set("devName", $("devNombre").value.trim()); $("devInfo").textContent = "Guardado. En el registro aparecerá como: " + dispositivo(); });
 document.querySelector(".chips").addEventListener("click", e => { const b = e.target.closest("[data-r]"); if (b) rango(Number(b.dataset.r)); });
 $("volver").addEventListener("click", () => verPanel(false));
 $("cfgVolver").addEventListener("click", () => verConfig(false));
 $("cambiarClave").addEventListener("click", () => { $("cUrl").value = store.get("url"); $("cClave").value = ""; $("cMsg").textContent = ""; verConfig(true); });
-$("reload").addEventListener("click", cargar);
+$("reload").addEventListener("click", () => cargar(false));
 $("cancel").addEventListener("click", () => $("dlg").close());
 let auto = true, editando = null;
 function actualizarSel() {
@@ -370,7 +392,7 @@ try { const mk = location.hash.match(/[#&]k=([^&]+)/); if (mk) { store.set("clav
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
 try { const c = JSON.parse(localStorage.getItem("cache") || "null"); if (c?.d) pintar(c.d); } catch {}
-if (store.get("clave")) cargar(); else verConfig(true);
+if (store.get("clave")) cargar(true); else verConfig(true);
 }
 </script>
 </body>

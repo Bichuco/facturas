@@ -7,6 +7,7 @@
  */
 
 const ZONA = 'Europe/Madrid';
+let DISP_ = ''; // dispositivo que hace la petición (lo manda la web)
 
 function claveOk_(k) {
   const clave = PropertiesService.getScriptProperties().getProperty('CLAVE');
@@ -259,34 +260,49 @@ function log_(accion, detalle) {
   let sh = ss.getSheetByName('Registro');
   if (!sh) {
     sh = ss.insertSheet('Registro');
-    sh.getRange(1, 1, 1, 3).setValues([['Fecha', 'Acción', 'Detalle']]).setFontWeight('bold');
+    sh.getRange(1, 1, 1, 4).setValues([['Fecha', 'Acción', 'Detalle', 'Dispositivo']]).setFontWeight('bold');
     sh.setFrozenRows(1);
     sh.setColumnWidth(1, 140); sh.setColumnWidth(2, 140); sh.setColumnWidth(3, 640);
     sh.getRange('A:A').setNumberFormat('dd/mm/yyyy hh:mm');
   }
-  sh.appendRow([new Date(), accion, String(detalle)]);
+  if (sh.getRange(1, 4).getValue() === '') {
+    sh.getRange(1, 4).setValue('Dispositivo').setFontWeight('bold');
+    sh.setColumnWidth(4, 300);
+  }
+  sh.appendRow([new Date(), accion, String(detalle), DISP_ || 'Desconocido']);
 }
 
 function registro_(b) {
   b = b || {};
   const sh = SpreadsheetApp.getActive().getSheetByName('Registro');
-  if (!sh || sh.getLastRow() < 2) return { registro: [], total: 0 };
-  const vals = sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues();
+  if (!sh || sh.getLastRow() < 2) return { registro: [], total: 0, dispositivos: [] };
+  const vals = sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues()
+    .filter(r => r[0] && typeof r[0].getTime === 'function');
+  const dispositivos = [...new Set(vals.map(r => String(r[3] || 'Desconocido')))].sort();
   const dia = s => { const p = String(s || '').split('-').map(Number); return p[0] ? new Date(p[0], p[1] - 1, p[2]) : null; };
   const d1 = dia(b.desde), d2 = dia(b.hasta);
   if (d2) d2.setDate(d2.getDate() + 1);
-  const l = vals.filter(r => r[0] && typeof r[0].getTime === 'function' && (!d1 || r[0] >= d1) && (!d2 || r[0] < d2)).reverse();
-  return { total: l.length, registro: l.slice(0, 500).map(r => ({
+  const fd = String(b.filtroDisp || '');
+  const fa = String(b.filtroAccion || '');
+  const l = vals.filter(r => (!d1 || r[0] >= d1) && (!d2 || r[0] < d2)
+    && (!fd || String(r[3] || 'Desconocido') === fd)
+    && (!fa || String(r[1]) === fa)).reverse();
+  return { total: l.length, dispositivos: dispositivos, registro: l.slice(0, 500).map(r => ({
     fecha: Utilities.formatDate(r[0], ZONA, 'dd/MM/yyyy HH:mm'),
     accion: String(r[1]),
-    detalle: String(r[2])
+    detalle: String(r[2]),
+    dispositivo: String(r[3] || 'Desconocido')
   })) };
 }
 
 function doPost(e) {
   let b;
   try { b = JSON.parse(e.postData.contents); } catch (_) { return salida_({ error: 'peticion' }); }
-  if (!claveOk_(b.clave)) return salida_({ error: 'clave' });
+  DISP_ = String(b.disp || 'Desconocido').slice(0, 100);
+  if (!claveOk_(b.clave)) {
+    log_('Clave incorrecta', 'Alguien ha intentado entrar con una clave equivocada');
+    return salida_({ error: 'clave' });
+  }
   if (b.accion === 'pagar') return salida_(apuntarPago_(b));
   if (b.accion === 'factura') return salida_(apuntarFactura_(b));
   if (b.accion === 'editarPago') return salida_(editarPago_(b));
@@ -294,6 +310,7 @@ function doPost(e) {
   if (b.accion === 'editarFactura') return salida_(editarFactura_(b));
   if (b.accion === 'borrarFactura') return salida_(borrarFactura_(b));
   if (b.accion === 'registro') return salida_(registro_(b));
+  if (b.entrada) log_('Entrada', 'Ha abierto la web');
   return salida_(datos_());
 }
 
