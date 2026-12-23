@@ -84,6 +84,8 @@ dialog::backdrop{background:#0008}
 .del{margin-inline-end:auto;color:var(--red)}
 .pago{cursor:pointer}
 .pago .a::after{content:" ›";color:var(--soft)}
+.fac{cursor:pointer}
+.fac .a::after{content:" ›";color:var(--soft)}
 .pick{border:1px solid var(--line);border-radius:12px;padding:6px 12px 10px;margin:0}
 .pick legend{font-weight:600;font-size:14px;padding:0 4px}
 #fLista{max-height:40vh;overflow:auto}
@@ -111,7 +113,7 @@ dialog::backdrop{background:#0008}
 
 <dialog id="dlgF">
 <form id="ff">
-<h2 style="margin:0">Añadir factura</h2>
+<h2 style="margin:0" id="aTit">Añadir factura</h2>
 <div class="two">
 <label>Código<input type="text" id="aCod" maxlength="40" required></label>
 <label>Nº pedido<input type="text" id="aPed" maxlength="40"></label>
@@ -122,7 +124,7 @@ dialog::backdrop{background:#0008}
 </div>
 <label class="chk"><input type="checkbox" id="aAntes"> Ya estaba pagada antes</label>
 <p class="hint muted" id="aMsg" role="status"></p>
-<div class="acts"><button type="button" class="ghost" id="cancelF">Cancelar</button><button type="submit" class="save" id="saveF">Guardar factura</button></div>
+<div class="acts"><button type="button" class="ghost del" id="delF" hidden>Eliminar</button><button type="button" class="ghost" id="cancelF">Cancelar</button><button type="submit" class="save" id="saveF">Guardar factura</button></div>
 </form>
 </dialog>
 
@@ -182,7 +184,7 @@ function pintar(d) {
   $("facturas").innerHTML = fs.length ? fs.map(x => {
     const cls = x.estado === "Cobrado" ? "st-c" : x.estado === "Cobrado parcial" ? "st-p" : "st-n";
     const pct = x.importe > 0 ? Math.min(100, x.pagado / x.importe * 100) : 0;
-    return `<div class="row"><span class="n">${esc(x.cod)}</span><span class="a">${esc(eur(x.importe))}</span>
+    return `<div class="row fac" role="button" tabindex="0" data-f="${Number(x.fila)}"><span class="n">${esc(x.cod)}</span><span class="a">${esc(eur(x.importe))}</span>
     <span class="m">${esc(x.fecha)}${x.estado === "Cobrado" ? "" : " · faltan " + esc(eur(x.pendiente))}</span><span class="pill ${cls}">${esc(x.estado)}</span>
     <span class="mini"><i style="width:${pct}%"></i></span></div>`; }).join("") : '<p class="empty muted">No hay facturas.</p>';
   const ps = [...d.pagos].reverse();
@@ -261,10 +263,26 @@ $("f").addEventListener("submit", async e => {
   btn.disabled = false; btn.textContent = era ? "Guardar cambios" : "Guardar pago";
 });
 
-$("openF").addEventListener("click", () => {
+let editF = null;
+function abrirFactura(f) {
+  editF = f || null;
   const d = new Date(); $("aFecha").value = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   for (const i of ["aCod", "aPed", "aImp"]) $(i).value = ""; $("aAntes").checked = false; $("aMsg").textContent = "";
+  if (f) { const q = String(f.fecha).split("/"); if (q.length === 3) $("aFecha").value = q[2] + "-" + q[1] + "-" + q[0]; $("aCod").value = f.cod; $("aPed").value = f.pedido || ""; $("aImp").value = Number(f.importe).toFixed(2); $("aAntes").checked = !!f.antes; }
+  $("aTit").textContent = f ? "Corregir factura" : "Añadir factura"; $("delF").hidden = !f; $("saveF").textContent = f ? "Guardar cambios" : "Guardar factura";
   $("dlgF").showModal();
+}
+$("openF").addEventListener("click", () => abrirFactura(null));
+$("facturas").addEventListener("click", e => { const r = e.target.closest(".fac"); if (!r || !datos) return; const f = datos.facturas.find(x => x.fila === Number(r.dataset.f)); if (f) abrirFactura(f); });
+$("facturas").addEventListener("keydown", e => { if (e.key === "Enter") { const r = e.target.closest(".fac"); if (r) r.click(); } });
+$("delF").addEventListener("click", async () => {
+  if (!editF) return;
+  const usada = datos.pagos.some(p => p.facturas.includes(editF.cod));
+  if (!confirm("¿Eliminar la factura " + editF.cod + " de " + eur(editF.importe) + "?" + (usada ? " Los pagos que la tenían elegida pasarán a la factura pendiente más antigua." : "") + " No se puede deshacer.")) return;
+  const b = $("delF"); b.disabled = true;
+  try { pintar(await llamar({ accion: "borrarFactura", fila: editF.fila, orig: { cod: editF.cod } })); $("dlgF").close(); say("Factura eliminada."); }
+  catch (err) { $("aMsg").textContent = err.message === "cambiado" ? "Esta factura ha cambiado en la hoja. Cierra, pulsa ↻ y vuelve a intentarlo." : "No se ha podido eliminar. Prueba otra vez."; }
+  b.disabled = false;
 });
 $("cancelF").addEventListener("click", () => $("dlgF").close());
 $("ff").addEventListener("submit", async e => {
@@ -272,9 +290,12 @@ $("ff").addEventListener("submit", async e => {
   const cod = $("aCod").value.trim(), importe = parseFloat($("aImp").value);
   if (!cod || !(importe > 0)) return;
   const btn = $("saveF"); btn.disabled = true; btn.textContent = "Guardando…"; $("aMsg").textContent = "";
-  try { pintar(await llamar({ accion: "factura", cod, pedido: $("aPed").value.trim(), fecha: $("aFecha").value, importe, antes: $("aAntes").checked })); $("dlgF").close(); say("Factura " + cod + " añadida."); }
-  catch (err) { $("aMsg").textContent = err.message === "repetida" ? "Esa factura ya está en la lista." : err.message === "lleno" ? "La hoja no tiene más filas libres para facturas." : "No se ha podido guardar la factura. Prueba otra vez."; }
-  btn.disabled = false; btn.textContent = "Guardar factura";
+  const cuerpo = { accion: editF ? "editarFactura" : "factura", cod, pedido: $("aPed").value.trim(), fecha: $("aFecha").value, importe, antes: $("aAntes").checked };
+  if (editF) { cuerpo.fila = editF.fila; cuerpo.orig = { cod: editF.cod }; }
+  const eraF = editF;
+  try { pintar(await llamar(cuerpo)); $("dlgF").close(); say(eraF ? "Factura corregida." : "Factura " + cod + " añadida."); }
+  catch (err) { $("aMsg").textContent = err.message === "repetida" ? "Esa factura ya está en la lista." : err.message === "lleno" ? "La hoja no tiene más filas libres para facturas." : err.message === "cambiado" ? "Esta factura ha cambiado en la hoja. Cierra, pulsa ↻ y vuelve a intentarlo." : "No se ha podido guardar la factura. Prueba otra vez."; }
+  btn.disabled = false; btn.textContent = eraF ? "Guardar cambios" : "Guardar factura";
 });
 
 try { const c = JSON.parse(localStorage.getItem("cache") || "null"); if (c?.d) pintar(c.d); } catch {}

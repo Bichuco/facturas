@@ -29,8 +29,8 @@ function datos_() {
   const r = hf.getRange('B1:B3').getValues().map(x => Number(x[0]) || 0);
 
   const facturas = hf.getRange('A6:H60').getValues()
-    .filter(x => x[0] !== '')
-    .map(x => ({
+    .map((x, i) => ({
+      fila: 6 + i,
       cod: String(x[0]),
       pedido: String(x[1]),
       fecha: fecha_(x[2]),
@@ -39,7 +39,8 @@ function datos_() {
       pagado: Number(x[5]) || 0,
       pendiente: Number(x[6]) || 0,
       antes: x[7] === true
-    }));
+    }))
+    .filter(f => f.cod !== '');
 
   const pagos = hp.getRange('A6:F300').getValues()
     .map((x, i) => ({
@@ -156,6 +157,81 @@ function borrarPago_(b) {
   }
 }
 
+// Comprueba que la fila sigue siendo la factura que se ve en la web.
+function filaFactura_(hf, b) {
+  const fila = Number(b.fila);
+  if (!(fila >= 6 && fila <= 60)) return null;
+  const actual = String(hf.getRange(fila, 1).getValue()).trim();
+  const esperado = String((b.orig || {}).cod || '').trim();
+  return actual !== '' && actual === esperado ? fila : null;
+}
+
+// Cambia (o quita, si nuevo es '') un código de factura en los pagos.
+function cambiarCodigoEnPagos_(viejo, nuevo) {
+  const hp = SpreadsheetApp.getActive().getSheetByName('Pagos');
+  const r = hp.getRange('C6:E300');
+  const vals = r.getValues();
+  let cambio = false;
+  const out = vals.map(fila => fila.map(celda => {
+    if (celda === '') return celda;
+    const lista = String(celda).split(',').map(s => s.trim()).filter(s => s !== '');
+    if (!lista.includes(viejo)) return celda;
+    cambio = true;
+    return lista.map(s => (s === viejo ? nuevo : s)).filter(s => s !== '').join(', ');
+  }));
+  if (cambio) r.setValues(out);
+}
+
+function editarFactura_(b) {
+  const cod = String(b.cod || '').trim();
+  const importe = Number(b.importe);
+  if (!cod || !(importe > 0)) return { error: 'factura' };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const hf = SpreadsheetApp.getActive().getSheetByName('Facturas');
+    const fila = filaFactura_(hf, b);
+    if (!fila) return { error: 'cambiado' };
+    const cods = hf.getRange('A6:A60').getValues();
+    if (cods.some((x, i) => 6 + i !== fila && String(x[0]).trim().toLowerCase() === cod.toLowerCase())) return { error: 'repetida' };
+    const p = String(b.fecha || '').split('-').map(Number);
+    const fecha = p[0] ? new Date(p[0], p[1] - 1, p[2]) : new Date();
+    hf.getRange(fila, 1, 1, 4).setValues([[cod, String(b.pedido || '').trim(), fecha, importe]]);
+    hf.getRange(fila, 8).setValue(b.antes === true);
+    const viejo = String(b.orig.cod).trim();
+    if (viejo !== cod) cambiarCodigoEnPagos_(viejo, cod);
+    SpreadsheetApp.flush();
+    return datos_();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Borra la factura y sube las de debajo. Los pagos que la tenían elegida
+// pasan a repartirse entre las demás, empezando por la más antigua.
+function borrarFactura_(b) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const hf = SpreadsheetApp.getActive().getSheetByName('Facturas');
+    const fila = filaFactura_(hf, b);
+    if (!fila) return { error: 'cambiado' };
+    const cod = String(b.orig.cod).trim();
+    const n = 60 - fila + 1;
+    const rDatos = hf.getRange(fila, 1, n, 4);
+    const rAntes = hf.getRange(fila, 8, n, 1);
+    const v1 = rDatos.getValues(); v1.shift(); v1.push(['', '', '', '']);
+    const v2 = rAntes.getValues(); v2.shift(); v2.push([false]);
+    rDatos.setValues(v1);
+    rAntes.setValues(v2);
+    cambiarCodigoEnPagos_(cod, '');
+    SpreadsheetApp.flush();
+    return datos_();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function doPost(e) {
   let b;
   try { b = JSON.parse(e.postData.contents); } catch (_) { return salida_({ error: 'peticion' }); }
@@ -164,6 +240,8 @@ function doPost(e) {
   if (b.accion === 'factura') return salida_(apuntarFactura_(b));
   if (b.accion === 'editarPago') return salida_(editarPago_(b));
   if (b.accion === 'borrarPago') return salida_(borrarPago_(b));
+  if (b.accion === 'editarFactura') return salida_(editarFactura_(b));
+  if (b.accion === 'borrarFactura') return salida_(borrarFactura_(b));
   return salida_(datos_());
 }
 
