@@ -37,7 +37,7 @@ button:disabled{opacity:.6}
 .icon{background:var(--box);color:var(--ink);padding:0 14px}
 .hero{margin:18px 0 6px;font-size:clamp(44px,12vw,68px);font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.05}
 .sub{margin:0 0 14px}
-.track{height:14px;border-radius:7px;background:light-dark(#fde3e2,#3a1816);overflow:hidden}
+.track{height:14px;border-radius:7px;background:var(--red);overflow:hidden}
 .track i{display:block;height:100%;background:var(--green)}
 .keys{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:10px;font-size:14px}
 .keys b{font-variant-numeric:tabular-nums}
@@ -215,9 +215,14 @@ function pintar(d) {
   datos = d;
   try { localStorage.setItem("cache", JSON.stringify({ d, t: Date.now() })); } catch {}
   $("saldo").textContent = eur(d.saldo);
-  $("sub").textContent = "por pagar de " + eur(d.total);
-  $("bar").style.width = (d.total > 0 ? Math.min(100, d.pagado / d.total * 100) : 0) + "%";
-  $("kpag").textContent = eur(Math.min(d.pagado, d.total)); $("kpen").textContent = eur(d.saldo); $("ktot").textContent = eur(d.total);
+  // Totales de todas las facturas, también las que ya estaban pagadas antes.
+  const r2 = n => Math.round(n * 100) / 100;
+  const tot = r2(d.facturas.reduce((a, x) => a + (Number(x.importe) || 0), 0));
+  const pag = r2(d.facturas.reduce((a, x) => a + (Number(x.pagado) || 0), 0));
+  const pen = r2(d.facturas.reduce((a, x) => a + (Number(x.pendiente) || 0), 0));
+  $("sub").textContent = "por pagar de " + eur(tot) + " facturados";
+  $("bar").style.width = (tot > 0 ? Math.min(100, pag / tot * 100) : 0) + "%";
+  $("kpag").textContent = eur(pag); $("kpen").textContent = eur(pen); $("ktot").textContent = eur(tot);
   const orden = { "Cobrado parcial": 0, "No cobrado": 1, "Cobrado": 2 };
   const fs = [...d.facturas].sort((a, b) => (orden[a.estado] ?? 1) - (orden[b.estado] ?? 1));
   $("facturas").innerHTML = fs.length ? fs.map(x => {
